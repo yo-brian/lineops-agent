@@ -160,6 +160,11 @@ func TrialLocal(ctx context.Context, binaryPath, versionDir, hostNetwork string)
 		return err
 	}
 	defer stopReality()
+	stopSocks, err := trialSocks5Targets(&m)
+	if err != nil {
+		return err
+	}
+	defer stopSocks()
 	for _, c := range certs {
 		for name, b := range map[string][]byte{"tls-" + c.ID + ".pem": c.CertificatePEM, "key-" + c.ID + ".pem": c.PrivateKeyPEM, "trust-" + c.ID + ".pem": c.TrustPEM} {
 			if err = os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
@@ -193,7 +198,7 @@ func TrialLocal(ctx context.Context, binaryPath, versionDir, hostNetwork string)
 		}
 	}
 	direct.Template = ModelTemplate(direct.Nodes)
-	if err = Probe(ctx, dir, direct, binaryPath); err != nil {
+	if err = probeWithClientMode(ctx, binaryPath, dir, direct, true); err != nil {
 		return err
 	}
 	if len(m.Nodes) == 0 {

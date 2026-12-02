@@ -21,6 +21,10 @@ import (
 // A listening socket, a successful config check, or an exited client is not health.
 // The runtime supplies its locally registered and hash-checked sing-box binary.
 func probeWithClient(ctx context.Context, binary, dir string, m Model) error {
+	return probeWithClientMode(ctx, binary, dir, m, false)
+}
+
+func probeWithClientMode(ctx context.Context, binary, dir string, m Model, trialMode bool) error {
 	if len(m.Nodes) == 0 {
 		return nil
 	}
@@ -122,7 +126,8 @@ func probeWithClient(ctx context.Context, binary, dir string, m Model) error {
 		}
 	}
 	for i, n := range m.Nodes {
-		if n.RelayAddress != "" && n.ProtocolOptions.Normalized().Encryption != "" {
+		remoteEgress := n.RelayAddress != "" || (!trialMode && n.HasSocks5Outbound())
+		if remoteEgress && n.ProtocolOptions.Normalized().Encryption != "" {
 			host := n.Listen
 			if host == "0.0.0.0" {
 				host = "127.0.0.1"
@@ -156,7 +161,7 @@ func probeWithClient(ctx context.Context, binary, dir string, m Model) error {
 		verified := false
 		for ctx.Err() == nil && alive() {
 			target := "http://" + ln.Addr().String() + "/"
-			if n.RelayAddress != "" {
+			if remoteEgress {
 				target = "https://www.gstatic.com/generate_204?lineops=" + expected
 			}
 			request, _ := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -165,7 +170,7 @@ func probeWithClient(ctx context.Context, binary, dir string, m Model) error {
 				body, e := io.ReadAll(io.LimitReader(response.Body, 1024))
 				response.Body.Close()
 				validResponse := response.StatusCode == 200 && string(body) == expected
-				if n.RelayAddress != "" {
+				if remoteEgress {
 					validResponse = response.StatusCode == 204 && response.TLS != nil && len(response.TLS.VerifiedChains) > 0
 				}
 				if e == nil && validResponse && alive() {

@@ -39,6 +39,7 @@ type Node struct {
 	UUID              string `json:"uuid"`
 	Password          string `json:"password,omitempty"`
 	RealityPrivateKey string `json:"reality_private_key,omitempty"`
+	Socks5Password    string `json:"socks5_password,omitempty"`
 	Listen            string `json:"listen"`
 	Port              uint16 `json:"port"`
 	ServerName        string `json:"server_name"`
@@ -403,13 +404,19 @@ func Render(m Model, versionDir string) ([]byte, error) {
 	nodes := append([]Node{}, m.Nodes...)
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
 	inbounds := []any{}
+	outbounds := []any{map[string]string{"type": "direct", "tag": "direct"}}
 	rules := []any{}
 	for _, n := range nodes {
 		tag := "node-" + n.ID
 		inbounds = append(inbounds, inbound(n, versionDir))
-		rules = append(rules, map[string]any{"inbound": []string{tag}, "action": "route", "outbound": "direct"})
+		outTag := "direct"
+		if n.HasSocks5Outbound() {
+			outTag = "socks-" + n.ID
+			outbounds = append(outbounds, socks5Outbound(n, outTag))
+		}
+		rules = append(rules, map[string]any{"inbound": []string{tag}, "action": "route", "outbound": outTag})
 	}
-	return json.MarshalIndent(map[string]any{"log": map[string]any{"disabled": true}, "inbounds": inbounds, "outbounds": []any{map[string]string{"type": "direct", "tag": "direct"}}, "route": map[string]any{"rules": rules, "final": "direct"}}, "", "  ")
+	return json.MarshalIndent(map[string]any{"log": map[string]any{"disabled": true}, "inbounds": inbounds, "outbounds": outbounds, "route": map[string]any{"rules": rules, "final": "direct"}}, "", "  ")
 }
 func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 func DecodeUUID(s string) ([]byte, error) {

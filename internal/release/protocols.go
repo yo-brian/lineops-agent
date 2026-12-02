@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"net/netip"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -36,6 +35,9 @@ type ProtocolOptions struct {
 	RealityShortID               string `json:"reality_short_id,omitempty"`
 	RealitySpiderX               string `json:"reality_spider_x,omitempty"`
 	RealitySupportX25519MLKEM768 bool   `json:"reality_support_x25519mlkem768,omitempty"`
+	Socks5Address                string `json:"socks5_address,omitempty"`
+	Socks5Port                   uint16 `json:"socks5_port,omitempty"`
+	Socks5Username               string `json:"socks5_username,omitempty"`
 }
 
 func (o ProtocolOptions) Normalized() ProtocolOptions {
@@ -169,26 +171,10 @@ func (o ProtocolOptions) validate(clientOnly bool) error {
 	} else if o.RealityHandshake != "" || o.RealityHandshakePort != 0 || o.RealityPublicKey != "" || o.RealityShortID != "" || o.RealitySpiderX != "" || o.RealitySupportX25519MLKEM768 {
 		return errors.New("非 Reality 节点不能包含 Reality 参数")
 	}
+	if err := o.validateSocks5(); err != nil {
+		return err
+	}
 	return nil
-}
-
-func validHandshake(host string) bool {
-	if ip, err := netip.ParseAddr(host); err == nil {
-		return ip.Zone() == "" && !ip.IsUnspecified() && !ip.IsMulticast() && !ip.IsLinkLocalUnicast()
-	}
-	return serverNamePattern.MatchString(host) && !strings.Contains(host, "..")
-}
-
-func NewRealityKey() (private, public, shortID string, err error) {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return "", "", "", err
-	}
-	id := make([]byte, 8)
-	if _, err = rand.Read(id); err != nil {
-		return "", "", "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(key.Bytes()), base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), hex.EncodeToString(id), nil
 }
 
 func (o ProtocolOptions) NewPassword() (string, error) {
@@ -216,14 +202,6 @@ func (n Node) ListenerNetwork() string {
 	return "tcp"
 }
 
-func PublicRelayIP(host string) bool {
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	ip = ip.Unmap()
-	return ip.Zone() == "" && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
-}
 func (n Node) credential() string {
 	if p := n.ProtocolOptions.Normalized().Protocol; p == "vless" || p == "vmess" {
 		return n.UUID
@@ -300,7 +278,7 @@ func (n Node) validateProtocolMode(clientOnly bool) error {
 	if o.Security == "none" && n.ServerName != "" {
 		return errors.New("unexpected TLS server name")
 	}
-	return nil
+	return n.validateSocks5Credentials()
 }
 
 func ModelTemplate(nodes []Node) string {

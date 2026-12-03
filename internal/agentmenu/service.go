@@ -110,7 +110,7 @@ func (m *menu) configureConfigYML() error {
 	}
 	cfg.Panel.URL = strings.TrimRight(strings.TrimSpace(urlInput), "/")
 	cfg.Panel.APIKey = strings.TrimSpace(apiKeyInput)
-	targetInput = strings.TrimSpace(targetInput)
+	targetInput = strings.ToLower(strings.TrimSpace(targetInput))
 	if bindMode == "2" {
 		cfg.Binding.NodeID = targetInput
 		cfg.Binding.VPSID = ""

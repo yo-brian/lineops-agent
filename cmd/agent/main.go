@@ -10,6 +10,7 @@ import (
 	"lineops-agent/internal/agent"
 	"lineops-agent/internal/agentconfig"
 	"lineops-agent/internal/agentmenu"
+	"lineops-agent/internal/agentproto"
 	"log"
 	"os"
 	"os/signal"
@@ -136,6 +137,8 @@ func main() {
 			} else {
 				log.Fatal(err)
 			}
+		} else {
+			log.Printf("Agent identity enrolled with %s", *panel)
 		}
 	}
 	if *enroll {
@@ -185,6 +188,7 @@ func main() {
 		}
 		return
 	}
+	log.Printf("Agent %s started (panel=%s)", agentproto.Version, *panel)
 	startBackgroundRecoveryScan(ctx, paths)
 	runLoop(ctx, c.Heartbeat, c.Poll, func(err error) { log.Print(err) }, 15*time.Second, 30*time.Second)
 }

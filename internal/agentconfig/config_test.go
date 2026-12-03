@@ -3,6 +3,8 @@ package agentconfig
 import (
 	"strings"
 	"testing"
+
+	"github.com/goccy/go-yaml"
 )
 
 func TestDecodeDefaults(t *testing.T) {
@@ -59,5 +61,24 @@ func TestIdentityAndCustomPaths(t *testing.T) {
 	rawJSON, e := direct.JSON()
 	if e != nil || strings.Contains(string(rawJSON), "secret-api-key-123") {
 		t.Fatalf("JSON leaked api_key: %s %v", string(rawJSON), e)
+	}
+}
+
+func TestMarshalDecodeRoundtrip(t *testing.T) {
+	c := Default()
+	c.Panel.URL = "https://panel.example.com"
+	c.Panel.APIKey = "test-secret-api-key-0123456789abcdefABCDEFG"
+	c.Binding.VPSID = "11111111-1111-4111-8111-111111111111"
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("marshaled:\n%s", string(data))
+	decoded, err := Decode(strings.NewReader(string(data)))
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if decoded.Credential() != c.Panel.APIKey || decoded.Binding.VPSID != c.Binding.VPSID {
+		t.Fatalf("roundtrip mismatch: %#v", decoded)
 	}
 }

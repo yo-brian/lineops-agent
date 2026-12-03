@@ -84,7 +84,8 @@ func (m *menu) ask(label, fallback string) string {
 	return s
 }
 func (m *menu) confirm(label string) bool {
-	return m.ask(label+"；输入 YES 确认，其他输入取消", "") == "YES"
+	ans := strings.TrimSpace(m.ask(label+"；输入 YES/yes 确认，其他输入取消", ""))
+	return strings.EqualFold(ans, "yes") || strings.EqualFold(ans, "y")
 }
 func run(name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)

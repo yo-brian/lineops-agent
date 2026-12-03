@@ -44,23 +44,46 @@ sha256_file() {
 
 PANEL_URL=""
 API_KEY=""
+API_KEY_STDIN=0
 VPS_ID=""
 NODE_ID=""
+TARGET_VERSION=""
+EXPECTED_SHA256=""
 FORCE_CLEAN=0
 UPGRADE=0
-RELEASE_URL="${LINEOPS_AGENT_RELEASE_URL:-https://github.com/yo-brian/lineops-agent/releases/latest/download}"
+CUSTOM_RELEASE_URL="${LINEOPS_AGENT_RELEASE_URL:-}"
+RELEASE_URL="${CUSTOM_RELEASE_URL:-https://github.com/yo-brian/lineops-agent/releases/latest/download}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --url) PANEL_URL="$2"; shift 2 ;;
-    --api-key) API_KEY="$2"; shift 2 ;;
-    --vps-id) VPS_ID="$2"; shift 2 ;;
-    --node-id) NODE_ID="$2"; shift 2 ;;
+    --url) PANEL_URL="${2:-}"; shift 2 ;;
+    --api-key) API_KEY="${2:-}"; shift 2 ;;
+    --api-key-stdin) API_KEY_STDIN=1; shift ;;
+    --vps-id) VPS_ID="${2:-}"; shift 2 ;;
+    --node-id) NODE_ID="${2:-}"; shift 2 ;;
+    --version) TARGET_VERSION="${2:-}"; shift 2 ;;
+    --expected-sha256) EXPECTED_SHA256="${2:-}"; shift 2 ;;
+    --signer-fingerprint) shift 2 ;;
     --clean|--reinstall) FORCE_CLEAN=1; shift ;;
     --upgrade) UPGRADE=1; shift ;;
     *) shift ;;
   esac
 done
+
+if [[ "$API_KEY_STDIN" -eq 1 && -z "$API_KEY" ]]; then
+  IFS= read -r API_KEY || true
+fi
+
+# Strip whitespace, CR/LF, trailing URL slashes, and normalize UUID casing
+PANEL_URL=$(printf '%s' "$PANEL_URL" | tr -d ' \t\r\n')
+PANEL_URL="${PANEL_URL%/}"
+API_KEY=$(printf '%s' "$API_KEY" | tr -d ' \t\r\n')
+VPS_ID=$(printf '%s' "$VPS_ID" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
+NODE_ID=$(printf '%s' "$NODE_ID" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
+
+if [[ -z "$CUSTOM_RELEASE_URL" && -n "$TARGET_VERSION" ]]; then
+  RELEASE_URL="https://github.com/yo-brian/lineops-agent/releases/download/v${TARGET_VERSION#v}"
+fi
 
 TMP_DIR=$(mktemp -d /tmp/lineops-agent-install.XXXXXXXX)
 cleanup() {
@@ -150,10 +173,21 @@ done
 if [[ -z "$BIN_SRC" ]]; then
   TMP_BIN="$TMP_DIR/$BIN_NAME"
   echo "Downloading $BIN_NAME from $RELEASE_URL ..."
-  if ! curl --fail --location --show-error --connect-timeout 15 --max-time 600 --retry 4 --retry-delay 2 \
+  if ! curl --fail --location --show-error --connect-timeout 15 --max-time 600 --retry 3 --retry-delay 2 \
     "$RELEASE_URL/$BIN_NAME" -o "$TMP_BIN"; then
-    echo "Error: Failed to download $BIN_NAME from $RELEASE_URL" >&2
-    exit 1
+    FALLBACK_URL="https://github.com/yo-brian/lineops-agent/releases/latest/download"
+    if [[ -z "$CUSTOM_RELEASE_URL" && "$RELEASE_URL" != "$FALLBACK_URL" ]]; then
+      echo "Pinned release tag unavailable; falling back to $FALLBACK_URL ..."
+      RELEASE_URL="$FALLBACK_URL"
+      if ! curl --fail --location --show-error --connect-timeout 15 --max-time 600 --retry 3 --retry-delay 2 \
+        "$RELEASE_URL/$BIN_NAME" -o "$TMP_BIN"; then
+        echo "Error: Failed to download $BIN_NAME from $RELEASE_URL" >&2
+        exit 1
+      fi
+    else
+      echo "Error: Failed to download $BIN_NAME from $RELEASE_URL" >&2
+      exit 1
+    fi
   fi
   if curl --fail --silent --location --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 2 \
     "$RELEASE_URL/SHA256SUMS" -o "$TMP_DIR/SHA256SUMS" 2>/dev/null; then

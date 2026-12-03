@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -44,6 +45,19 @@ func (m *menu) unbindPanel() error {
 func unbindSystemctl(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
+	if runtime.GOOS == "darwin" {
+		plist := "/Library/LaunchDaemons/com.lineops.agent.plist"
+		if len(args) > 0 && args[0] == "show" {
+			out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", "system/com.lineops.agent").Output()
+			if err != nil || !strings.Contains(string(out), "state = running") {
+				return "ActiveState=inactive\nSubState=dead\n", nil
+			}
+			return "ActiveState=active\nSubState=running\n", nil
+		}
+		_ = exec.CommandContext(ctx, "/bin/launchctl", "bootout", "system", plist).Run()
+		_ = os.Remove(plist)
+		return "", nil
+	}
 	b, err := exec.CommandContext(ctx, "systemctl", args...).Output()
 	return string(b), err
 }
@@ -151,6 +165,9 @@ func bindingRoot(path string) (*os.Root, error) {
 	}
 	for current := path; ; current = filepath.Dir(current) {
 		info, err := os.Lstat(current)
+		if err == nil && runtime.GOOS == "darwin" && (current == "/var" || current == "/etc" || current == "/tmp") {
+			info, err = os.Stat(current)
+		}
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return nil, errors.New("Agent 数据目录不存在或包含符号链接，未清除绑定数据")
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // Identity paths are fixed by the installer; never source the env file as shell
@@ -11,6 +12,9 @@ import (
 func protectedRead(path string) ([]byte, error) {
 	for current := path; ; current = filepath.Dir(current) {
 		info, e := os.Lstat(current)
+		if e == nil && runtime.GOOS == "darwin" && (current == "/var" || current == "/etc" || current == "/tmp") {
+			info, e = os.Stat(current)
+		}
 		if e != nil {
 			return nil, e
 		}

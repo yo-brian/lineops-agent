@@ -187,6 +187,9 @@ func (e Engine) restartSingbox(ctx context.Context, request LifecycleRequest, re
 		}
 		result.Version = config.BinaryVersion
 	}
+	if state.LastResult == "unpublished" && state.CurrentVersion == "" {
+		return errors.New("singbox_unpublished_configuration")
+	}
 	if state.LastResult != "succeeded" || state.CurrentVersion == "" || state.CurrentVersion != state.VerifiedVersion {
 		return errors.New("singbox_recovery_required")
 	}

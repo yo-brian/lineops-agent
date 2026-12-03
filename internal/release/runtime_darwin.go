@@ -217,8 +217,27 @@ func (SystemdRuntime) Healthy(ctx context.Context, r RuntimeConfig, dir string, 
 	if err := verifyUnit(r, filepath.Dir(filepath.Dir(dir))); err != nil {
 		return err
 	}
-	out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", "system/"+darwinLabel(r)).Output()
-	if err != nil || !strings.Contains(string(out), "state = running") {
+	deadline := time.Now().Add(5 * time.Second)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	running := false
+	for {
+		out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", "system/"+darwinLabel(r)).Output()
+		if err == nil && strings.Contains(string(out), "state = running") {
+			running = true
+			break
+		}
+		if !time.Now().Before(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if !running {
 		return errors.New("managed process inactive")
 	}
 	return Probe(ctx, dir, m, r.Binary)

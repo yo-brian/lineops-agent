@@ -13,6 +13,7 @@ import (
 	"lineops-agent/internal/traffic"
 	"net"
 	"net/http"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +28,9 @@ import (
 func trafficListener(id string, _ Model) Node {
 	h := sha256.Sum256([]byte(id))
 	port := uint16(19090) + uint16(h[3])*64 + uint16(h[4]%64)
+	if runtime.GOOS == "darwin" {
+		return Node{Listen: "127.0.0.1", Port: port}
+	}
 	return Node{Listen: fmt.Sprintf("127.%d.%d.%d", h[0], h[1], h[2]), Port: port}
 }
 

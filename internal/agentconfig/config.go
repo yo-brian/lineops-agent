@@ -37,8 +37,10 @@ type Binding struct {
 	Instances []Instance `yaml:"instances" json:"instances"`
 }
 type Config struct {
-	SchemaVersion int `yaml:"schema_version" json:"schema_version"`
-	Panel         struct {
+	SchemaVersion            int    `yaml:"schema_version" json:"schema_version"`
+	Mode                     string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	HeartbeatIntervalSeconds int    `yaml:"heartbeat_interval_seconds,omitempty" json:"heartbeat_interval_seconds,omitempty"`
+	Panel                    struct {
 		URL    string `yaml:"url" json:"url"`
 		APIKey string `yaml:"api_key,omitempty" json:"api_key,omitempty"`
 		Token  string `yaml:"token,omitempty" json:"token,omitempty"`
@@ -50,6 +52,23 @@ type Config struct {
 	} `yaml:"enrollment" json:"enrollment"`
 	Binding Binding `yaml:"binding" json:"binding"`
 	Paths   Paths   `yaml:"paths" json:"paths"`
+}
+
+// IsMonitorOnly returns true when the agent runs in low-traffic read-only probe mode.
+func (c Config) IsMonitorOnly() bool {
+	return c.Mode == "monitor_only"
+}
+
+// EffectiveHeartbeatSeconds returns the configured heartbeat interval in seconds
+// (defaulting to 60s in monitor_only mode and 30s in full mode).
+func (c Config) EffectiveHeartbeatSeconds() int {
+	if c.HeartbeatIntervalSeconds > 0 {
+		return c.HeartbeatIntervalSeconds
+	}
+	if c.IsMonitorOnly() {
+		return 60
+	}
+	return 30
 }
 
 func NewPaths() Paths {
@@ -82,6 +101,12 @@ func safeAbsolute(p string) bool {
 func (c Config) Validate() error {
 	if c.SchemaVersion != 1 {
 		return errors.New("unsupported config schema_version")
+	}
+	if c.Mode != "" && c.Mode != "full" && c.Mode != "monitor_only" {
+		return errors.New("invalid mode")
+	}
+	if c.HeartbeatIntervalSeconds != 0 && (c.HeartbeatIntervalSeconds < 10 || c.HeartbeatIntervalSeconds > 600) {
+		return errors.New("heartbeat_interval_seconds must be between 10 and 600")
 	}
 	u, e := url.Parse(c.Panel.URL)
 	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {

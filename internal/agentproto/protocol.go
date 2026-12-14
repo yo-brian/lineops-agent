@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"lineops-agent/internal/release"
 	"lineops-agent/internal/traffic"
+	"math"
 	"time"
 )
 
@@ -51,48 +52,59 @@ type ServiceObservation struct {
 }
 
 type Inventory struct {
-	FRPLifecycle       bool                 `json:"frp_lifecycle,omitempty"`
-	FRPStatus          *release.FRPStatus   `json:"frp_status,omitempty"`
-	SingBoxReconcile   bool                 `json:"singbox_reconcile"`
-	SingBoxRestart     bool                 `json:"singbox_restart"`
-	NodeTrafficErrors  map[string]string    `json:"node_traffic_errors,omitempty"`
-	HostTraffic        []traffic.Sample     `json:"host_traffic,omitempty"`
-	NodeTraffic        []traffic.Sample     `json:"node_traffic,omitempty"`
-	TrafficError       string               `json:"traffic_error,omitempty"`
-	Services           []ServiceObservation `json:"services,omitempty"`
-	Hostname           string               `json:"hostname"`
-	UptimeSeconds      uint64               `json:"uptime_seconds"`
-	CPUCount           int                  `json:"cpu_count"`
-	SingBoxLifecycle   bool                 `json:"singbox_lifecycle"`
-	PreRenderedConfig  bool                 `json:"pre_rendered_config,omitempty"`
-	AgentVersion       string               `json:"agent_version"`
-	ReleaseExecutor    bool                 `json:"release_executor"`
-	ReleaseTemplates   []string             `json:"release_templates,omitempty"`
-	ManagedStates      []release.State      `json:"managed_states,omitempty"`
-	OS                 string               `json:"os"`
-	Architecture       string               `json:"architecture"`
-	LoadAverage        string               `json:"load_average"`
-	MemoryTotalKB      uint64               `json:"memory_total_kb"`
-	MemoryAvailableKB  uint64               `json:"memory_available_kb"`
-	DiskTotalBytes     uint64               `json:"disk_total_bytes"`
-	DiskAvailableBytes uint64               `json:"disk_available_bytes"`
-	ServiceName        string               `json:"service_name"`
-	ServiceState       string               `json:"service_state"`
-	BinaryPath         string               `json:"binary_path"`
-	BinaryVersion      string               `json:"binary_version"`
-	RunningMode        string               `json:"running_mode"`
-	ConfigurationLoad  string               `json:"configuration_load"`
-	ConfigurationPath  string               `json:"configuration_path"`
-	ConfigurationHash  string               `json:"configuration_hash"`
-	ConfigurationState string               `json:"configuration_state"`
-	ProtocolState      string               `json:"protocol_state"`
-	ErrorCode          string               `json:"error_code"`
-	AgentLogs          []string             `json:"agent_logs,omitempty"`
-	SingboxLogs        map[string][]string  `json:"singbox_logs,omitempty"`
+	FRPLifecycle             bool                 `json:"frp_lifecycle,omitempty"`
+	FRPStatus                *release.FRPStatus   `json:"frp_status,omitempty"`
+	SingBoxReconcile         bool                 `json:"singbox_reconcile,omitempty"`
+	SingBoxRestart           bool                 `json:"singbox_restart,omitempty"`
+	MonitorOnly              bool                 `json:"monitor_only,omitempty"`
+	HeartbeatIntervalSeconds int                  `json:"heartbeat_interval_seconds,omitempty"`
+	CPUUsagePercent          *float64             `json:"cpu_usage_percent,omitempty"`
+	NetRxBytesPerSec         *uint64              `json:"net_rx_bps,omitempty"`
+	NetTxBytesPerSec         *uint64              `json:"net_tx_bps,omitempty"`
+	NodeTrafficErrors        map[string]string    `json:"node_traffic_errors,omitempty"`
+	HostTraffic              []traffic.Sample     `json:"host_traffic,omitempty"`
+	NodeTraffic              []traffic.Sample     `json:"node_traffic,omitempty"`
+	TrafficError             string               `json:"traffic_error,omitempty"`
+	Services                 []ServiceObservation `json:"services,omitempty"`
+	Hostname                 string               `json:"hostname,omitempty"`
+	UptimeSeconds            uint64               `json:"uptime_seconds"`
+	CPUCount                 int                  `json:"cpu_count,omitempty"`
+	SingBoxLifecycle         bool                 `json:"singbox_lifecycle,omitempty"`
+	PreRenderedConfig        bool                 `json:"pre_rendered_config,omitempty"`
+	AgentVersion             string               `json:"agent_version,omitempty"`
+	ReleaseExecutor          bool                 `json:"release_executor,omitempty"`
+	ReleaseTemplates         []string             `json:"release_templates,omitempty"`
+	ManagedStates            []release.State      `json:"managed_states,omitempty"`
+	OS                       string               `json:"os,omitempty"`
+	Architecture             string               `json:"architecture,omitempty"`
+	LoadAverage              string               `json:"load_average,omitempty"`
+	MemoryTotalKB            uint64               `json:"memory_total_kb,omitempty"`
+	MemoryAvailableKB        uint64               `json:"memory_available_kb"`
+	DiskTotalBytes           uint64               `json:"disk_total_bytes,omitempty"`
+	DiskAvailableBytes       uint64               `json:"disk_available_bytes"`
+	ServiceName              string               `json:"service_name,omitempty"`
+	ServiceState             string               `json:"service_state,omitempty"`
+	BinaryPath               string               `json:"binary_path,omitempty"`
+	BinaryVersion            string               `json:"binary_version,omitempty"`
+	RunningMode              string               `json:"running_mode,omitempty"`
+	ConfigurationLoad        string               `json:"configuration_load,omitempty"`
+	ConfigurationPath        string               `json:"configuration_path,omitempty"`
+	ConfigurationHash        string               `json:"configuration_hash,omitempty"`
+	ConfigurationState       string               `json:"configuration_state"`
+	ProtocolState            string               `json:"protocol_state"`
+	ErrorCode                string               `json:"error_code,omitempty"`
+	AgentLogs                []string             `json:"agent_logs,omitempty"`
+	SingboxLogs              map[string][]string  `json:"singbox_logs,omitempty"`
 }
 
 func (i Inventory) Valid() bool {
 	if i.FRPStatus != nil && !i.FRPStatus.Valid() {
+		return false
+	}
+	if i.CPUUsagePercent != nil && (math.IsNaN(*i.CPUUsagePercent) || math.IsInf(*i.CPUUsagePercent, 0) || *i.CPUUsagePercent < 0 || *i.CPUUsagePercent > 100) {
+		return false
+	}
+	if i.HeartbeatIntervalSeconds != 0 && (i.HeartbeatIntervalSeconds < 10 || i.HeartbeatIntervalSeconds > 600) {
 		return false
 	}
 	if len(i.AgentLogs) > 100 || len(i.SingboxLogs) > 100 {

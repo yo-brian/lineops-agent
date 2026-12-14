@@ -19,9 +19,10 @@ func runLoop(ctx context.Context, heartbeat, poll func(context.Context) error, r
 	}
 	call(heartbeat)
 	nextHeartbeat := time.Now().Add(heartbeatEvery)
+	pollEnabled := poll != nil && pollEvery > 0
 	nextPoll := time.Now()
 	for ctx.Err() == nil {
-		if !time.Now().Before(nextPoll) {
+		if pollEnabled && !time.Now().Before(nextPoll) {
 			call(poll)
 			nextPoll = time.Now().Add(pollEvery)
 		}
@@ -32,9 +33,9 @@ func runLoop(ctx context.Context, heartbeat, poll func(context.Context) error, r
 			call(heartbeat)
 			nextHeartbeat = time.Now().Add(heartbeatEvery)
 		}
-		next := nextPoll
-		if nextHeartbeat.Before(next) {
-			next = nextHeartbeat
+		next := nextHeartbeat
+		if pollEnabled && nextPoll.Before(next) {
+			next = nextPoll
 		}
 		timer := time.NewTimer(time.Until(next))
 		select {

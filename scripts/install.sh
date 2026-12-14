@@ -51,6 +51,8 @@ TARGET_VERSION=""
 EXPECTED_SHA256=""
 FORCE_CLEAN=0
 UPGRADE=0
+MONITOR_ONLY=""
+HEARTBEAT_INTERVAL=""
 CUSTOM_RELEASE_URL="${LINEOPS_AGENT_RELEASE_URL:-}"
 RELEASE_URL="${CUSTOM_RELEASE_URL:-https://github.com/yo-brian/lineops-agent/releases/latest/download}"
 
@@ -61,6 +63,8 @@ while [[ $# -gt 0 ]]; do
     --api-key-stdin) API_KEY_STDIN=1; shift ;;
     --vps-id) VPS_ID="${2:-}"; shift 2 ;;
     --node-id) NODE_ID="${2:-}"; shift 2 ;;
+    --monitor-only) MONITOR_ONLY="monitor_only"; shift ;;
+    --heartbeat-interval) HEARTBEAT_INTERVAL="${2:-}"; shift 2 ;;
     --version) TARGET_VERSION="${2:-}"; shift 2 ;;
     --expected-sha256) EXPECTED_SHA256="${2:-}"; shift 2 ;;
     --signer-fingerprint) shift 2 ;;
@@ -238,15 +242,20 @@ if [[ ! -f /etc/lineops/bin/lineops-singbox || "$UPGRADE" -eq 1 ]] || ! /etc/lin
 fi
 
 # Create or update /etc/lineops/config.yml
-if [[ -n "$PANEL_URL" || -n "$API_KEY" || -n "$VPS_ID" || -n "$NODE_ID" ]]; then
+if [[ -n "$PANEL_URL" || -n "$API_KEY" || -n "$VPS_ID" || -n "$NODE_ID" || -n "$MONITOR_ONLY" || -n "$HEARTBEAT_INTERVAL" ]]; then
   if [[ -f /etc/lineops/config.yml ]]; then
     [[ -n "$PANEL_URL" ]] || PANEL_URL=$(grep -E '^\s*url:' /etc/lineops/config.yml | head -n 1 | sed -E 's/^\s*url:\s*"?([^"#]+)"?.*/\1/' | xargs || true)
     [[ -n "$API_KEY" ]] || API_KEY=$(grep -E '^\s*api_key:' /etc/lineops/config.yml | head -n 1 | sed -E 's/^\s*api_key:\s*"?([^"#]+)"?.*/\1/' | xargs || true)
     [[ -n "$VPS_ID" ]] || VPS_ID=$(grep -E '^\s*vps_id:' /etc/lineops/config.yml | head -n 1 | sed -E 's/^\s*vps_id:\s*"?([^"#]+)"?.*/\1/' | xargs || true)
     [[ -n "$NODE_ID" ]] || NODE_ID=$(grep -E '^\s*node_id:' /etc/lineops/config.yml | head -n 1 | sed -E 's/^\s*node_id:\s*"?([^"#]+)"?.*/\1/' | xargs || true)
+    [[ -n "$MONITOR_ONLY" ]] || MONITOR_ONLY=$(grep -E '^\s*mode:' /etc/lineops/config.yml | head -n 1 | sed -E 's/^\s*mode:\s*"?([^"#]+)"?.*/\1/' | xargs || true)
+    [[ -n "$HEARTBEAT_INTERVAL" ]] || HEARTBEAT_INTERVAL=$(grep -E '^\s*heartbeat_interval_seconds:' /etc/lineops/config.yml | head -n 1 | sed -E 's/^\s*heartbeat_interval_seconds:\s*([0-9]+).*/\1/' | xargs || true)
   fi
-  cat > /etc/lineops/config.yml <<YAML
-schema_version: 1
+  {
+    printf 'schema_version: 1\n'
+    [[ -n "$MONITOR_ONLY" ]] && printf 'mode: "%s"\n' "$MONITOR_ONLY"
+    [[ -n "$HEARTBEAT_INTERVAL" ]] && printf 'heartbeat_interval_seconds: %s\n' "$HEARTBEAT_INTERVAL"
+    cat <<YAML
 panel:
   url: "${PANEL_URL:-https://panel.example.com}"
   api_key: "${API_KEY}"
@@ -255,6 +264,7 @@ binding:
   vps_id: "${VPS_ID}"
   node_id: "${NODE_ID}"
 YAML
+  } > /etc/lineops/config.yml
   chmod 0600 /etc/lineops/config.yml
   chown root:"$ROOT_GROUP" /etc/lineops/config.yml
   echo "Configuration written to /etc/lineops/config.yml"

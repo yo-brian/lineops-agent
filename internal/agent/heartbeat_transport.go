@@ -14,18 +14,25 @@ func (c *Client) sendHeartbeat(ctx context.Context, inventory agentproto.Invento
 }
 
 func (c *Client) sendHeartbeatPage(ctx context.Context, inventory agentproto.Inventory, partial bool, trafficObserved ...string) error {
+	staticSig := agentproto.StaticSignature(inventory)
 	payload := agentproto.PrepareHeartbeat(inventory, c.acknowledgedTraffic, c.heartbeatDelta)
 	payload.InstancePartial = partial
 	if partial {
 		payload.InstanceTrafficObserved = trafficObserved
 	}
-	optimized := payload.Delta != nil || c.heartbeatGzip
+	if c.heartbeatStaticCompact && staticSig != "" && staticSig == c.lastStaticSignature {
+		payload.StaticUnchanged = true
+		agentproto.StripStaticFields(&payload.Inventory)
+	}
+	optimized := payload.Delta != nil || payload.StaticUnchanged || c.heartbeatGzip
 	var ack agentproto.HeartbeatAck
 	code, err := c.request(ctx, "POST", "/heartbeat", payload, &ack)
 	if err != nil && (optimized || inventory.FRPLifecycle || inventory.FRPStatus != nil) && (code == 400 || code == 409 || code == 415) {
 		// Covers lost acknowledgements, server restore and mixed-version rollout.
 		c.heartbeatGzip = false
 		c.heartbeatDelta = false
+		c.heartbeatStaticCompact = false
+		c.lastStaticSignature = ""
 		c.acknowledgedTraffic = nil
 		c.cachedInstancesValid = false
 		ack = agentproto.HeartbeatAck{}
@@ -43,6 +50,12 @@ func (c *Client) sendHeartbeatPage(ctx context.Context, inventory agentproto.Inv
 	}
 	c.heartbeatGzip = slices.Contains(ack.Capabilities, agentproto.HeartbeatGzip)
 	c.heartbeatDelta = slices.Contains(ack.Capabilities, agentproto.HeartbeatDelta)
+	c.heartbeatStaticCompact = slices.Contains(ack.Capabilities, agentproto.HeartbeatStaticCompact)
+	if c.heartbeatStaticCompact {
+		c.lastStaticSignature = staticSig
+	} else {
+		c.lastStaticSignature = ""
+	}
 	c.acknowledgedTraffic = nil
 	if ack.TrafficHash == agentproto.TrafficHash(inventory.NodeTraffic) {
 		c.acknowledgedTraffic = append([]traffic.Sample(nil), inventory.NodeTraffic...)

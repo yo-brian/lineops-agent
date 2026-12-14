@@ -12,6 +12,7 @@ import (
 
 const HeartbeatGzip = "gzip"
 const HeartbeatDelta = "traffic-delta-v1"
+const HeartbeatStaticCompact = "static-compact-v1"
 const InstanceObservations = "instance-observations-v1"
 
 var ErrTrafficBaseline = errors.New("traffic baseline mismatch")
@@ -22,6 +23,7 @@ type Heartbeat struct {
 	Delta                   *TrafficDelta `json:"node_traffic_delta,omitempty"`
 	InstancePartial         bool          `json:"instance_observations_partial,omitempty"`
 	InstanceTrafficObserved []string      `json:"instance_traffic_observed,omitempty"`
+	StaticUnchanged         bool          `json:"static_unchanged,omitempty"`
 }
 
 // Successful traffic reads are independent of service and configuration probes.
@@ -145,3 +147,79 @@ func ExpandHeartbeat(h Heartbeat, base []traffic.Sample) (Inventory, error) {
 	}
 	return result, nil
 }
+
+// StaticSignature computes a deterministic hash over static host metadata fields
+// so subsequent heartbeats can omit them when unchanged.
+func StaticSignature(i Inventory) string {
+	data, _ := json.Marshal(struct {
+		Hostname       string
+		OS             string
+		Architecture   string
+		CPUCount       int
+		MemoryTotalKB  uint64
+		DiskTotalBytes uint64
+		AgentVersion   string
+		ServiceName    string
+		BinaryPath     string
+		BinaryVersion  string
+		RunningMode    string
+	}{
+		i.Hostname, i.OS, i.Architecture, i.CPUCount, i.MemoryTotalKB, i.DiskTotalBytes,
+		i.AgentVersion, i.ServiceName, i.BinaryPath, i.BinaryVersion, i.RunningMode,
+	})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// StripStaticFields clears unchanged static metadata before transmitting a compact heartbeat.
+func StripStaticFields(i *Inventory) {
+	i.Hostname = ""
+	i.OS = ""
+	i.Architecture = ""
+	i.CPUCount = 0
+	i.MemoryTotalKB = 0
+	i.DiskTotalBytes = 0
+	i.AgentVersion = ""
+	i.ServiceName = ""
+	i.BinaryPath = ""
+	i.BinaryVersion = ""
+	i.RunningMode = ""
+}
+
+// RestoreStaticFields merges previously persisted static metadata into a compact heartbeat.
+func RestoreStaticFields(dst *Inventory, prev Inventory) {
+	if dst.Hostname == "" {
+		dst.Hostname = prev.Hostname
+	}
+	if dst.OS == "" {
+		dst.OS = prev.OS
+	}
+	if dst.Architecture == "" {
+		dst.Architecture = prev.Architecture
+	}
+	if dst.CPUCount == 0 {
+		dst.CPUCount = prev.CPUCount
+	}
+	if dst.MemoryTotalKB == 0 {
+		dst.MemoryTotalKB = prev.MemoryTotalKB
+	}
+	if dst.DiskTotalBytes == 0 {
+		dst.DiskTotalBytes = prev.DiskTotalBytes
+	}
+	if dst.AgentVersion == "" {
+		dst.AgentVersion = prev.AgentVersion
+	}
+	if dst.ServiceName == "" {
+		dst.ServiceName = prev.ServiceName
+	}
+	if dst.BinaryPath == "" {
+		dst.BinaryPath = prev.BinaryPath
+	}
+	if dst.BinaryVersion == "" {
+		dst.BinaryVersion = prev.BinaryVersion
+	}
+	if dst.RunningMode == "" {
+		dst.RunningMode = prev.RunningMode
+	}
+}
+

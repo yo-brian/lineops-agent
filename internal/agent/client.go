@@ -31,8 +31,12 @@ type Client struct {
 	binding                       agentconfig.Binding
 	EnrollmentMode                string
 	StaticCredential              string
+	MonitorOnly                   bool
+	HeartbeatIntervalSeconds      int
 	Executor                      *agentbridge.Client
 	heartbeatGzip, heartbeatDelta bool
+	heartbeatStaticCompact        bool
+	lastStaticSignature           string
 	acknowledgedTraffic           []traffic.Sample
 	cachedInstanceIDs             []string
 	cachedInstancesValid          bool
@@ -276,6 +280,13 @@ func (c *Client) Heartbeat(ctx context.Context) error {
 	}
 	i := Inventory()
 	i.HostTraffic = hostTraffic()
+	i.CPUUsagePercent = sampleCPUUsagePercent()
+	i.NetRxBytesPerSec, i.NetTxBytesPerSec = computeHostNetSpeed(i.HostTraffic)
+	i.MonitorOnly = c.MonitorOnly
+	i.HeartbeatIntervalSeconds = c.HeartbeatIntervalSeconds
+	if c.MonitorOnly {
+		return c.sendHeartbeat(ctx, i)
+	}
 	trafficSupported := false
 	if c.Executor != nil {
 		probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -409,6 +420,9 @@ type receipt struct {
 }
 
 func (c *Client) Poll(ctx context.Context) error {
+	if c.MonitorOnly {
+		return nil
+	}
 	if err := c.EnsureEnrolled(ctx); err != nil {
 		return err
 	}

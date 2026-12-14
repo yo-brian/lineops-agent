@@ -51,6 +51,8 @@ func main() {
 	once := flag.Bool("once", false, "send one heartbeat and poll once")
 	rotate := flag.Bool("rotate", false, "durably rotate identity with resumable confirmation and exit")
 	executorSocket := flag.String("executor-socket", "", "optional root-owned Unix socket for explicitly registered managed instances")
+	monitorOnlyFlag := flag.Bool("monitor-only", false, "run in low-traffic read-only probe mode (disables /poll and task execution)")
+	heartbeatSecFlag := flag.Int("heartbeat-interval", 0, "optional heartbeat interval in seconds (10-600)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "交互管理：sudo lineops-agent（或 lineops-agent menu）\n快捷命令：doctor、config、status、log、singbox-log、singbox-restart、start、stop、restart、enable、disable、bbr、unbind\ndoctor 一键全面自检；config 配置面板地址/API Key/节点绑定；start/stop/restart/enable/disable 只操作 Agent；singbox-restart 重启 sing-box 实例；unbind 解除面板绑定并保留节点。\n后台 Agent 参数：")
 		flag.PrintDefaults()
@@ -82,6 +84,20 @@ func main() {
 		*ca = cfg.Panel.CAFile
 		*executorSocket = cfg.Paths.ExecutorSocket
 	}
+	monitorOnly := *monitorOnlyFlag || (cfg != nil && cfg.IsMonitorOnly())
+	heartbeatSec := *heartbeatSecFlag
+	if heartbeatSec == 0 {
+		if cfg != nil {
+			heartbeatSec = cfg.EffectiveHeartbeatSeconds()
+		} else if monitorOnly {
+			heartbeatSec = 60
+		} else {
+			heartbeatSec = 30
+		}
+	}
+	if heartbeatSec < 10 || heartbeatSec > 600 {
+		log.Fatal("heartbeat-interval must be between 10 and 600 seconds")
+	}
 	if *printConfig {
 		if cfg == nil {
 			log.Fatal("--print-config requires a config file")
@@ -100,12 +116,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	c.MonitorOnly = monitorOnly
+	c.HeartbeatIntervalSeconds = heartbeatSec
 	var paths agentconfig.Paths
 	if cfg != nil {
 		paths = cfg.Paths
 	}
-	if err = c.ConfigureAutoExecutor(*executorSocket, paths); err != nil {
-		log.Fatal(err)
+	if !monitorOnly {
+		if err = c.ConfigureAutoExecutor(*executorSocket, paths); err != nil {
+			log.Fatal(err)
+		}
 	}
 	if cfg != nil {
 		c.EnrollmentMode = cfg.Enrollment.Mode
@@ -179,16 +199,22 @@ func main() {
 			log.Print(err)
 			failed = true
 		}
-		if err = c.Poll(ctx); err != nil {
-			log.Print(err)
-			failed = true
+		if !monitorOnly {
+			if err = c.Poll(ctx); err != nil {
+				log.Print(err)
+				failed = true
+			}
 		}
 		if failed {
 			os.Exit(1)
 		}
 		return
 	}
-	log.Printf("Agent %s started (panel=%s)", agentproto.Version, *panel)
-	startBackgroundRecoveryScan(ctx, paths)
-	runLoop(ctx, c.Heartbeat, c.Poll, func(err error) { log.Print(err) }, 15*time.Second, 30*time.Second)
+	log.Printf("Agent %s started (panel=%s, monitor_only=%v, heartbeat=%ds)", agentproto.Version, *panel, monitorOnly, heartbeatSec)
+	if !monitorOnly {
+		startBackgroundRecoveryScan(ctx, paths)
+		runLoop(ctx, c.Heartbeat, c.Poll, func(err error) { log.Print(err) }, 15*time.Second, time.Duration(heartbeatSec)*time.Second)
+	} else {
+		runLoop(ctx, c.Heartbeat, nil, func(err error) { log.Print(err) }, 0, time.Duration(heartbeatSec)*time.Second)
+	}
 }

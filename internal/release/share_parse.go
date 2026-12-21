@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -71,6 +72,35 @@ func ParseShareURI(raw string) (Node, string, error) {
 			n.GRPCServiceName = get("path")
 		}
 	} else {
+		if u.Scheme == "ss" && u.User == nil && u.Host != "" && u.Port() == "" {
+			payload := u.Host + u.Path
+			b, decErr := decode(payload)
+			if decErr != nil && strings.HasSuffix(payload, "/") {
+				b, decErr = decode(strings.TrimSuffix(payload, "/"))
+			}
+			if decErr != nil {
+				return fail()
+			}
+			decoded := string(b)
+			at := strings.LastIndex(decoded, "@")
+			if at <= 0 || at >= len(decoded)-1 {
+				return fail()
+			}
+			h, pStr, splitErr := net.SplitHostPort(decoded[at+1:])
+			if splitErr != nil {
+				return fail()
+			}
+			p, portErr := strconv.Atoi(pStr)
+			if portErr != nil {
+				return fail()
+			}
+			parts := strings.SplitN(decoded[:at], ":", 2)
+			if len(parts) != 2 {
+				return fail()
+			}
+			host, port, e = h, p, nil
+			u.User = url.UserPassword(parts[0], parts[1])
+		}
 		if u.User == nil || e != nil {
 			return fail()
 		}

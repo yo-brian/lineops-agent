@@ -77,8 +77,13 @@ func ParseShareURI(raw string) (Node, string, error) {
 		q := u.Query()
 		for k := range q {
 			switch k {
-			case "security", "type", "sni", "flow", "encryption", "pbk", "sid", "fp", "path", "host", "serviceName", "mode", "spx", "support-x25519mlkem768", "insecure":
+			case "security", "type", "sni", "peer", "udp", "flow", "encryption", "pbk", "sid", "fp", "path", "host", "serviceName", "mode", "spx", "support-x25519mlkem768", "insecure":
 			default:
+				return fail()
+			}
+		}
+		if q.Has("udp") {
+			if v := q.Get("udp"); v != "" && v != "0" && v != "1" && v != "true" && v != "false" {
 				return fail()
 			}
 		}
@@ -104,6 +109,13 @@ func ParseShareURI(raw string) (Node, string, error) {
 		}
 		n.ProtocolOptions = ProtocolOptions{Protocol: scheme, Security: q.Get("security"), Transport: q.Get("type"), Flow: q.Get("flow"), Encryption: q.Get("encryption"), TransportPath: q.Get("path"), TransportHost: q.Get("host"), GRPCServiceName: q.Get("serviceName"), RealityPublicKey: q.Get("pbk"), RealityShortID: q.Get("sid")}.Normalized()
 		n.ServerName = q.Get("sni")
+		if peer := q.Get("peer"); peer != "" {
+			if n.ServerName == "" {
+				n.ServerName = peer
+			} else if !strings.EqualFold(n.ServerName, peer) {
+				return fail()
+			}
+		}
 		if q.Has("spx") || q.Has("support-x25519mlkem768") {
 			if scheme != "vless" || n.Security != "reality" {
 				return fail()
